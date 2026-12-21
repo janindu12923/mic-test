@@ -173,6 +173,8 @@ $("check").onclick = async function () {
       var cat = m.rule.category.id;
       if (cat === "CASING" || cat === "PUNCTUATION" || cat === "TYPOGRAPHY") return false;
       var wrong = text.substr(m.offset, m.length);
+      // names of people and places are not spelling mistakes
+      if (cat === "TYPOS" && /^[A-Z]/.test(wrong)) return false;
       return !(m.replacements[0] && plain(m.replacements[0].value) === plain(wrong));
     });
     $("result").textContent = "";
