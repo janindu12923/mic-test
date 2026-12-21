@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="si">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Speak Daily</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;max-width:600px;margin:0 auto;padding:16px;background:#f3f7f7;color:#12262b;line-height:1.6}
+h1{margin:4px 0;color:#0b6e69}
+h2{font-size:1.05rem;margin:0 0 8px}
+section{background:#fff;border-radius:16px;padding:16px;margin:14px 0;box-shadow:0 1px 4px #0001}
+button{font:inherit;border:0;border-radius:12px;padding:12px 16px;margin:6px 6px 0 0;background:#0b7a75;color:#fff}
+button:disabled{opacity:.4}
+textarea{width:100%;min-height:110px;font:inherit;padding:10px;border:1px solid #bcd3d1;border-radius:10px;margin-top:8px}
+audio{width:100%;margin-top:10px}
+.chip{display:inline-block;background:#e3f1ef;border-radius:20px;padding:2px 12px;margin:3px}
+.stats{display:flex;gap:8px}
+.stats div{flex:1;background:#fff;border-radius:14px;text-align:center;padding:8px;font-size:.85rem}
+.stats b{display:block;font-size:1.5rem;color:#e0672b}
+.fix{border-left:4px solid #e0672b;padding:4px 10px;margin:8px 0;background:#fdf4ef}
+small{color:#587076}
+</style>
+</head>
+<body>
+<h1>Speak Daily</h1>
+<small>දවසට විනාඩි 5ක් English කතා කරමු</small>
+<div class="stats">
+<div><b id="streak">0</b>දවස් streak</div>
+<div><b id="days">0</b>practice දවස්</div>
+<div><b id="words">0</b>මුළු වචන</div>
+</div>
+
+<section>
+<h2>අද topic එක</h2>
+<b id="topic"></b><div id="help"></div><div id="chips"></div>
+</section>
+
+<section>
+<h2>1. කතා කරන්න</h2>
+<small>වාක්‍ය 3–5ක් කියන්න. Phone එක වැරදියට අහගත්ත වචන හදන්න පුළුවන්.</small><br>
+<button id="talk">🎤 Start</button>
+<div id="talkMsg"></div>
+<textarea id="text" placeholder="ඔයා කියන දේ මෙතන පේනවා"></textarea>
+<button id="check">වැරදි බලන්න</button>
+</section>
+
+<section>
+<h2>2. හදාගන්න ඕන දේ</h2>
+<div id="result"><small>තාම check කරලා නෑ.</small></div>
+<small>ඔයාගේ text එක check කරන්න <a href="https://languagetool.org">LanguageTool</a> වෙත යවනවා. Speech-to-text සඳහා හඬ Google වෙත යන්න පුළුවන්. පෞද්ගලික විස්තර කියන්න එපා.</small>
+</section>
+
+<section>
+<h2>3. නිවැරදිව ආයෙ කියන්න</h2>
+<small>Record කරලා අහලා බලන්න. Page එක වැහුවම recording එක මැකෙනවා.</small><br>
+<button id="recBtn">⏺ Record</button>
+<div id="recMsg"></div>
+<audio id="audio" controls hidden></audio>
+</section>
+
+<script>
+var $ = function (id) { return document.getElementById(id); };
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+var TOPICS = [
+["Introduce yourself","ඔයා ගැන කියන්න",["My name is","I am from","I like"]],
+["Your daily routine","දවස ගත කරන විදිය",["wake up","usually","after that"]],
+["Your family","ඔයාගේ පවුල",["there are","my mother","together"]],
+["Your favourite food","කැමතිම කෑම",["delicious","my favourite","because"]],
+["Your village or town","ඔයාගේ ගම",["near","beautiful","there is"]],
+["What did you do yesterday?","ඊයේ කළ දේවල්",["went","watched","studied"]],
+["Your plans for next week","ලබන සතියේ plans",["I will","going to","hope"]],
+["A good friend","හොඳ යාළුවෙක්",["helps me","kind","we often"]],
+["Your favourite sport","කැමති ක්‍රීඩාව",["play","practise","exciting"]],
+["Your dream job","ආසම රස්සාව",["I want to be","learn","future"]],
+["A place you want to visit","යන්න ආස තැනක්",["visit","would like","see"]],
+["Why are you learning English?","English ඉගෙනගන්නේ ඇයි",["useful","communicate","improve"]],
+["Your phone","ඔයාගේ phone එක",["I use it","for","sometimes"]],
+["A happy memory","සතුටු මතකයක්",["remember","was","felt"]]
+];
+
+function dayKey(d) { return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+var now = new Date();
+var topic = TOPICS[Math.floor((now - now.getTimezoneOffset() * 60000) / 86400000) % TOPICS.length];
+$("topic").textContent = topic[0];
+$("help").textContent = topic[1];
+topic[2].forEach(function (w) {
+  var s = document.createElement("span"); s.className = "chip"; s.textContent = w; $("chips").appendChild(s);
+});
+
+var memory = {};
+function load() {
+  try { return JSON.parse(localStorage.getItem("speakDaily")) || memory; } catch (e) { return memory; }
+}
+function save(data) {
+  memory = data;
+  try { localStorage.setItem("speakDaily", JSON.stringify(data)); } catch (e) {}
+}
+function showStats() {
+  var data = load(), keys = Object.keys(data), d = new Date(), streak = 0;
+  if (!data[dayKey(d)]) d.setDate(d.getDate() - 1);
+  while (data[dayKey(d)]) { streak++; d.setDate(d.getDate() - 1); }
+  $("streak").textContent = streak;
+  $("days").textContent = keys.length;
+  $("words").textContent = keys.reduce(function (n, k) { return n + data[k].words; }, 0);
+}
+showStats();
+
+var rec = null, listening = false, recorder = null, stream = null;
+
+function stopTalk() {
+  listening = false;
+  if (rec) rec.stop();
+}
+function talkEnded(msg) {
+  listening = false; rec = null;
+  $("talk").textContent = "🎤 Start";
+  $("talk").disabled = false; $("recBtn").disabled = false; $("check").disabled = false;
+  $("talkMsg").textContent = msg || "";
+}
+function listenOnce() {
+  var base = $("text").value.trim(), problem = "";
+  rec = new SR();
+  rec.lang = "en-US";
+  rec.interimResults = true;
+  rec.onresult = function (e) {
+    var said = Array.from(e.results).map(function (r) { return r[0].transcript.trim(); }).join(" ");
+    $("text").value = (base ? base + " " : "") + said;
+  };
+  rec.onerror = function (e) {
+    if (e.error === "no-speech") return;
+    listening = false;
+    problem = e.error === "network" ? "Internet එක බලන්න. Brave නම් Chrome එකෙන් open කරන්න."
+      : e.error === "not-allowed" ? "Mic permission එක Allow කරන්න."
+      : "Error: " + e.error;
+  };
+  rec.onend = function () {
+    if (listening) listenOnce(); else talkEnded(problem);
+  };
+  rec.start();
+}
+$("talk").onclick = function () {
+  if (listening) { stopTalk(); return; }
+  if (!SR) { $("talkMsg").textContent = "මේ browser එකේ speech-to-text නෑ. Chrome එකෙන් open කරන්න, නැත්නම් type කරන්න."; return; }
+  listening = true;
+  $("talk").textContent = "⏹ Stop";
+  $("recBtn").disabled = true; $("check").disabled = true;
+  $("talkMsg").textContent = "🔴 අහගෙන ඉන්නවා...";
+  listenOnce();
+};
+
+function note(text) {
+  var p = document.createElement("div"); p.textContent = text; $("result").appendChild(p); return p;
+}
+function plain(s) { return s.toLowerCase().replace(/[^a-z0-9]/g, ""); }
+
+$("check").onclick = async function () {
+  var text = $("text").value.trim();
+  var count = text ? text.split(/\s+/).length : 0;
+  $("result").textContent = "";
+  if (count < 5) { note("අඩුම තරමේ වචන 5ක් කියන්න."); return; }
+  $("check").disabled = true;
+  note("Check කරනවා...");
+  try {
+    var res = await fetch("https://api.languagetool.org/v2/check", {
+      method: "POST",
+      body: new URLSearchParams({text: text, language: "en-US"})
+    });
+    if (!res.ok) throw new Error(res.status);
+    var json = await res.json();
+    var found = json.matches.filter(function (m) {
+      var cat = m.rule.category.id;
+      if (cat === "CASING" || cat === "PUNCTUATION" || cat === "TYPOGRAPHY") return false;
+      var wrong = text.substr(m.offset, m.length);
+      return !(m.replacements[0] && plain(m.replacements[0].value) === plain(wrong));
+    });
+    $("result").textContent = "";
+    note(found.length ? "මුලින් මේවා හදමු:" : "👏 මේ tool එකට වැරැද්දක් හම්බුණේ නෑ. (හැම වැරැද්දක්ම අල්ලන්නේ නෑ.)");
+    found.slice(0, 3).forEach(function (m) {
+      var wrong = text.substr(m.offset, m.length);
+      var box = note("❌ " + wrong + (m.replacements[0] ? "  →  ✅ " + m.replacements[0].value : ""));
+      box.className = "fix";
+      var why = document.createElement("small");
+      why.style.display = "block"; why.textContent = m.message;
+      box.appendChild(why);
+    });
+    var data = load(), key = dayKey(new Date());
+    var today = data[key] || {words: 0, seen: []};
+    if (today.seen.indexOf(text) < 0) { today.words += count; today.seen.push(text); }
+    data[key] = today;
+    save(data); showStats();
+    note("✅ අද practice එක save වුණා.");
+  } catch (e) {
+    $("result").textContent = "";
+    note("Check කරන්න බැරි වුණා. Internet එක බලලා විනාඩියකින් ආයෙ try කරන්න.");
+  }
+  $("check").disabled = false;
+};
+
+$("recBtn").onclick = async function () {
+  if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+  $("recBtn").disabled = true; $("talk").disabled = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    var chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = function (e) { chunks.push(e.data); };
+    recorder.onstop = function () {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      $("audio").src = URL.createObjectURL(new Blob(chunks, {type: recorder.mimeType}));
+      $("audio").hidden = false;
+      $("recBtn").textContent = "⏺ Record";
+      $("recMsg").textContent = "අහලා බලන්න 👇";
+      $("talk").disabled = false;
+    };
+    recorder.start();
+    $("recBtn").textContent = "⏹ Stop";
+    $("recMsg").textContent = "🔴 Record වෙනවා";
+  } catch (e) {
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    $("recMsg").textContent = "Mic එක open කරන්න බැරි වුණා. Permission බලන්න.";
+    $("talk").disabled = false;
+  }
+  $("recBtn").disabled = false;
+};
+</script>
+</body>
+</html>
